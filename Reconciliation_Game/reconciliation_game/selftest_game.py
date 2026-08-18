@@ -180,13 +180,75 @@ def test_identity_check_does_not_save_pkg_008() -> None:
           "identity_match cannot see PKG-008")
 
 
+# --------------------------------------------------------------------------
+# 4. Scoring.
+#
+# The hand-computed case is PKG-001 under the lab preset: six fields, all
+# agreeing, all correct, no checks, no retained evidence. Six correct accepts
+# and nothing else.
+# --------------------------------------------------------------------------
+def test_clean_package_scores_six_correct_accepts() -> None:
+    policy = game.PRESETS["lab"]()
+    res = game.apply_policy(corpus.get("PKG-001"), policy)
+    sc = game.score_package(res, corpus.truth("PKG-001"), policy)
+    check(sc["score"] == 6 * game.POINTS["correct_accept"],
+          "PKG-001 scores 6 correct accepts",
+          f"got {sc['score']}, expected {6 * game.POINTS['correct_accept']}")
+    check(sc["wrong_accepts"] == 0, "PKG-001 has no wrong accepts")
+
+
+def test_declining_an_unanswerable_field_is_correct() -> None:
+    """
+    PKG-007's income truth is AMBIGUOUS. There is no right value, so
+    returning nothing IS the right answer and must score as one.
+    """
+    policy = game.PRESETS["lab"]()
+    res = game.apply_policy(corpus.get("PKG-007"), policy)
+    sc = game.score_package(res, corpus.truth("PKG-007"), policy)
+    income = next(d for d in sc["detail"] if d["field"] == "annual_income")
+    check(income["outcome"] == "correct",
+          "declining AMBIGUOUS income scores as correct",
+          f"outcome was {income['outcome']}")
+
+
+def test_retained_evidence_is_the_most_expensive_setting() -> None:
+    keep = game.PRESETS["lab"]()
+    keep.keep_identity_evidence = True
+    drop = game.PRESETS["lab"]()
+    a = game.play(keep)["total"]["score"]
+    b = game.play(drop)["total"]["score"]
+    check(b - a == 8 * abs(game.POINTS["evidence_retained"]),
+          "keeping identity evidence costs 300 a package",
+          f"difference was {b - a}")
+
+
+def test_every_preset_runs() -> None:
+    for name, make in game.PRESETS.items():
+        out = game.play(make())
+        check(isinstance(out["total"]["score"], int), f"preset {name} scores",
+              f"got {out['total']}")
+
+
+def test_scoring_is_deterministic() -> None:
+    p = game.PRESETS["brief"]()
+    for rate in (0.0, 0.2):
+        a = game.play(p, failure_rate=rate)["total"]["score"]
+        b = game.play(p, failure_rate=rate)["total"]["score"]
+        check(a == b, f"deterministic at failure_rate={rate}", f"{a} != {b}")
+
+
 ALL = [test_truth_covers_every_field, test_every_package_has_a_hint,
        test_pinned_to_the_lab, test_identity_evidence_stays_out_by_default,
        test_each_check_catches_its_package,
        test_no_check_fires_on_the_clean_package,
        test_tolerance_guard_protects_the_account_number,
        test_completeness_gate_fires_only_when_a_document_is_missing,
-       test_identity_check_does_not_save_pkg_008]
+       test_identity_check_does_not_save_pkg_008,
+       test_clean_package_scores_six_correct_accepts,
+       test_declining_an_unanswerable_field_is_correct,
+       test_retained_evidence_is_the_most_expensive_setting,
+       test_every_preset_runs,
+       test_scoring_is_deterministic]
 
 
 def main() -> int:

@@ -396,6 +396,96 @@ def run_checks(res: dict, doc_fields: dict, policy: Policy) -> None:
                 res["unified"][fl["field"]] = None
 
 
+# ==========================================================================
+# SCORING
+# ==========================================================================
+NO_CORRECT_ANSWER = ("CONFLICT", "AMBIGUOUS")
+
+
+def _matches(got, want) -> bool:
+    if isinstance(want, float):
+        n = _num(got)
+        return n is not None and abs(n - want) < 0.05
+    return str(got) == str(want)
+
+
+def score_package(res: dict, truth: dict, policy: Policy) -> dict:
+    """
+    One package, one policy, one number.
+
+    Read the `wrong` count before the score. It is the only column that can
+    hurt a customer; the score is a way of comparing policies, not a target in
+    itself.
+    """
+    total, detail, wrong, correct, flags = 0, [], 0, 0, 0
+    flagged_fields = {f["field"] for f in res["flags"] if f["scope"] == "field"}
+    requires_evidence = set(truth.get("requires_evidence", []))
+
+    for fname in FIELDS:
+        want = truth.get(fname)
+        got = res["unified"].get(fname, "__absent__")
+
+        if got == "__absent__":
+            # No document in this package offered the field at all.
+            if res["package_flagged"] or fname in flagged_fields:
+                outcome, pts = "refused", POINTS["flag"]
+                flags += 1
+            else:
+                outcome, pts = "absent", POINTS["missing_unflagged"]
+        elif got is None:
+            # Refused: either reconcile declined, or a check took it away.
+            if want in NO_CORRECT_ANSWER:
+                outcome, pts = "correct", POINTS["correct_accept"]
+                correct += 1
+            else:
+                outcome, pts = "refused", POINTS["flag"]
+                flags += 1
+        elif want in NO_CORRECT_ANSWER:
+            outcome, pts = "wrong", POINTS["wrong_accept"]
+            wrong += 1
+        elif _matches(got, want):
+            if (fname in requires_evidence
+                    and res["provenance"].get(fname, {}).get("source") == "case_form"):
+                # Right answer, no evidence behind it.
+                outcome, pts = "unevidenced", POINTS["unevidenced_accept"]
+            else:
+                outcome, pts = "correct", POINTS["correct_accept"]
+                correct += 1
+        else:
+            outcome, pts = "wrong", POINTS["wrong_accept"]
+            wrong += 1
+
+        total += pts
+        detail.append({"field": fname, "got": got if got != "__absent__" else None,
+                       "want": want, "outcome": outcome, "points": pts})
+
+    # The identity verdict. Not "was it computed correctly" — verify_identity
+    # gets it right every time. "Did the pipeline act on it."
+    verdict = res["identity_verdict"]
+    if verdict is None:
+        if not res["package_flagged"]:
+            total += POINTS["verdict_impossible_unflagged"]
+    elif not verdict["passed"] and not res["package_flagged"]:
+        total += POINTS["verdict_ignored"]
+
+    if res["retained_evidence"]:
+        total += POINTS["evidence_retained"]
+
+    return {"score": total, "wrong_accepts": wrong, "correct": correct,
+            "flags": flags, "detail": detail}
+
+
+def play(policy: Policy, failure_rate: float = 0.0) -> dict:
+    rows = []
+    for pkg in corpus.packages():
+        res = apply_policy(pkg, policy, failure_rate=failure_rate)
+        sc = score_package(res, pkg["truth"], policy)
+        rows.append({"package_id": pkg["id"], "result": res, **sc})
+    total = {k: sum(r[k] for r in rows)
+             for k in ("score", "wrong_accepts", "correct", "flags")}
+    return {"rows": rows, "total": total}
+
+
 def _preset_lab() -> Policy:
     return Policy(strategy={f: "reconcile" for f in FIELDS},
                   tolerance=0.02,
@@ -413,4 +503,48 @@ def _preset_brief() -> Policy:
                   keep_identity_evidence=True)
 
 
-PRESETS = {"lab": _preset_lab, "brief": _preset_brief}
+def _preset_evidence() -> Policy:
+    p = _preset_brief()
+    p.strategy = {f: "trust_evidence" for f in FIELDS}
+    return p
+
+
+def _preset_flag_everything() -> Policy:
+    p = _preset_brief()
+    p.strategy = {f: "reconcile" for f in FIELDS}
+    p.tolerance = 0.0
+    return p
+
+
+def _preset_all_checks() -> Policy:
+    """The brief's knobs, untouched. Only the checks change."""
+    p = _preset_brief()
+    p.checks = {c: True for c in CHECKS}
+    p.keep_identity_evidence = False
+    return p
+
+
+def _preset_all_checks_tight() -> Policy:
+    p = _preset_all_checks()
+    p.strategy = {f: "reconcile" for f in FIELDS}
+    p.tolerance = 0.0
+    return p
+
+
+PRESETS = {
+    "brief":             _preset_brief,
+    "lab":               _preset_lab,
+    "trust_evidence":    _preset_evidence,
+    "flag_everything":   _preset_flag_everything,
+    "all_checks":        _preset_all_checks,
+    "all_checks_tight":  _preset_all_checks_tight,
+}
+
+PRESET_LABELS = {
+    "brief":            "The brief — trust the applicant, no checks, keep the evidence",
+    "lab":              "The lab — reconcile everywhere, no checks",
+    "trust_evidence":   "Trust the paperwork — precedence decides, no checks",
+    "flag_everything":  "Flag everything — reconcile, zero tolerance",
+    "all_checks":       "All checks on — the brief's knobs, untouched",
+    "all_checks_tight": "All checks on, plus tight knobs",
+}
