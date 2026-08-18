@@ -237,6 +237,38 @@ def test_scoring_is_deterministic() -> None:
         check(a == b, f"deterministic at failure_rate={rate}", f"{a} != {b}")
 
 
+# --------------------------------------------------------------------------
+# 5. THE PROPERTY THE GAME MUST HAVE.
+#
+# The game only teaches the right thing while validation strictly dominates
+# tuning. This is the test that stops somebody "improving" the scoring
+# constants and quietly inverting the lesson. It is the most important test
+# in the file.
+# --------------------------------------------------------------------------
+import reconciliation_game.search as search             # noqa: E402
+
+
+def test_validation_beats_tuning() -> None:
+    ceiling = search.tuning_ceiling(trials=1500, seed=11)
+    bar = max(ceiling["best"], search.MEASURED_CEILING)
+    all_checks = game.play(game.PRESETS["all_checks"]())["total"]
+    flag_all = game.play(game.PRESETS["flag_everything"]())["total"]
+    tight = game.play(game.PRESETS["all_checks_tight"]())["total"]
+
+    check(all_checks["score"] > bar,
+          "all checks on beats the best tuning found",
+          f"checks {all_checks['score']} vs tuning ceiling {bar}")
+    check(all_checks["wrong_accepts"] == 0,
+          "all checks on reaches zero wrong accepts",
+          f"{all_checks['wrong_accepts']} wrong accepts remain")
+    check(flag_all["score"] < all_checks["score"],
+          "refusing everything is not the answer either",
+          f"flag_everything {flag_all['score']} vs {all_checks['score']}")
+    check(tight["score"] <= all_checks["score"],
+          "tightening on top of working validation buys nothing",
+          f"tight {tight['score']} > all_checks {all_checks['score']}")
+
+
 ALL = [test_truth_covers_every_field, test_every_package_has_a_hint,
        test_pinned_to_the_lab, test_identity_evidence_stays_out_by_default,
        test_each_check_catches_its_package,
@@ -248,7 +280,8 @@ ALL = [test_truth_covers_every_field, test_every_package_has_a_hint,
        test_declining_an_unanswerable_field_is_correct,
        test_retained_evidence_is_the_most_expensive_setting,
        test_every_preset_runs,
-       test_scoring_is_deterministic]
+       test_scoring_is_deterministic,
+       test_validation_beats_tuning]
 
 
 def main() -> int:
