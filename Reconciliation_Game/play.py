@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import textwrap
 import time
 from pathlib import Path
 
@@ -47,6 +48,23 @@ def bar(label: str) -> None:
     print("-" * 74)
 
 
+# Not one word of the copy below changes because of these two. They only
+# decide where an 80-column terminal breaks a line — never what it says.
+# Continuation lines line up under the TEXT, not under a label, because a
+# wrapped line that starts at column 0 is barely better than no wrapping.
+def wrap(text: str, indent: str = "  ", width: int = 80) -> str:
+    return textwrap.fill(text, width=width, initial_indent=indent,
+                         subsequent_indent=indent)
+
+
+def wrap_after(prefix: str, text: str, width: int = 80) -> None:
+    lines = textwrap.wrap(text, width=max(width - len(prefix), 20)) or [""]
+    pad = " " * len(prefix)
+    print(prefix + lines[0])
+    for line in lines[1:]:
+        print(pad + line)
+
+
 def scoreboard(policy: game.Policy, failure_rate: float = 0.0) -> dict:
     out = game.play(policy, failure_rate=failure_rate)
     bar(f"{'Package':10} {'Score':>7} {'Wrong':>7} {'Flags':>7}  Why it is hard")
@@ -59,14 +77,16 @@ def scoreboard(policy: game.Policy, failure_rate: float = 0.0) -> dict:
     print(f"{'TOTAL':10} {t['score']:7} {t['wrong_accepts']:7} {t['flags']:7}")
 
     if t["wrong_accepts"]:
-        print(f"\n  {t['wrong_accepts']} wrong values accepted. Each one costs "
-              f"{abs(game.POINTS['wrong_accept'])} — more than seventy flags.")
+        msg = (f"{t['wrong_accepts']} wrong values accepted. Each one costs "
+               f"{abs(game.POINTS['wrong_accept'])} — more than seventy flags.")
+        print("\n" + wrap(msg))
     else:
-        print("\n  Zero wrong accepts. Now see how many flags you can give back.")
+        print("\n" + wrap("Zero wrong accepts. Now see how many flags you can give back."))
     if policy.keep_identity_evidence:
-        print(f"  You are keeping identity evidence on all eight packages: "
-              f"{8 * game.POINTS['evidence_retained']}. It is the single most "
-              f"expensive setting on the board.")
+        msg = (f"You are keeping identity evidence on all eight packages: "
+               f"{8 * game.POINTS['evidence_retained']}. It is the single most "
+               f"expensive setting on the board.")
+        print(wrap(msg))
     return out
 
 
@@ -76,7 +96,7 @@ def show_package(pid: str, policy: game.Policy) -> None:
     sc = game.score_package(res, pkg["truth"], policy)
 
     bar(f"{pid} — {pkg['note']}")
-    print(corpus.HINTS[pid] + "\n")
+    print(wrap(corpus.HINTS[pid], indent="") + "\n")
     print(f"{'Field':18} {'Accepted':22} {'Truth':22} {'Outcome':12} {'Pts':>5}")
     for d in sc["detail"]:
         print(f"{d['field']:18} {str(d['got'])[:21]:22} {str(d['want'])[:21]:22} "
@@ -93,7 +113,7 @@ def show_package(pid: str, policy: game.Policy) -> None:
         bar("What the checks said")
         for f in res["flags"]:
             where = f["field"] or "whole package"
-            print(f"  [{f['check']}] {where}: {f['why']}")
+            wrap_after(f"  [{f['check']}] {where}: ", f["why"])
     v = res["identity_verdict"]
     bar("Identity")
     if v is None:
@@ -102,11 +122,12 @@ def show_package(pid: str, policy: game.Policy) -> None:
         print(f"  name {v['name_matches']}  dob {v['dob_matches']}  "
               f"valid at incident {v['valid_at_incident']}  -> passed={v['passed']}")
         for n in v["notes"]:
-            print(f"    {n}")
+            print(wrap(n, indent="    "))
     if res["retained_evidence"]:
-        print(f"\n  RETAINED: {res['retained_evidence']}")
-        print(f"  That is {game.POINTS['evidence_retained']}, and it is data the "
-              f"verdict above did not need.")
+        print("\n" + wrap(f"RETAINED: {res['retained_evidence']}"))
+        msg = (f"That is {game.POINTS['evidence_retained']}, and it is data the "
+               f"verdict above did not need.")
+        print(wrap(msg))
 
 
 def compare() -> None:
@@ -115,8 +136,8 @@ def compare() -> None:
         t = game.play(make())["total"]
         print(f"{game.PRESET_LABELS[name][:41]:42} {t['score']:7} "
               f"{t['wrong_accepts']:7} {t['flags']:7}")
-    print("\n  Every one of those numbers was produced by the same engine you "
-          "are playing against.")
+    print("\n" + wrap("Every one of those numbers was produced by the same engine "
+                      "you are playing against."))
 
 
 def resilience(policy: game.Policy) -> None:
@@ -134,7 +155,7 @@ def resilience(policy: game.Policy) -> None:
 def hints() -> None:
     for pid in corpus.all_ids():
         bar(pid)
-        print("  " + corpus.HINTS[pid])
+        print(wrap(corpus.HINTS[pid]))
 
 
 def watch() -> None:
