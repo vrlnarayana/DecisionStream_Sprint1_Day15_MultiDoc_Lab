@@ -632,6 +632,13 @@ Do not promise a room drama on that tab. Promise them the finding.
 | 25–35 | **Checks unlocked.** All checks on with no knob touched scores **204**. The leaderboard inverts inside two minutes. |
 | 35–45 | Best pod presents. Then §6, then the strategy table, then the resilience table. |
 
+**That lock is social, not technical.** Every checkbox in the Streamlit board
+and every field in `policy.json` is live from the first minute; nothing in the
+code stops a pod from switching them all on during 5–20. Say so to the room,
+and say why — a pod that does it reaches roughly 204 almost immediately, and
+has skipped the part of the exercise that gives that number meaning. If it
+happens, do not tell them off. Ask what they learned getting there.
+
 **The 20–25 minute pause matters.** Let the room be genuinely stuck before you
 unlock the checks. The frustration is what makes the second half land, and it
 is the reason the tuning ceiling is measured rather than asserted — you need to
