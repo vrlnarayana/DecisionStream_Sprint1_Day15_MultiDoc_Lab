@@ -49,7 +49,57 @@ def test_every_package_has_a_hint() -> None:
               f"hint {pid}", "no hint text")
 
 
-ALL = [test_truth_covers_every_field, test_every_package_has_a_hint]
+import reconciliation_game.game as game                # noqa: E402
+from pipeline import stitch                            # noqa: E402
+
+
+# --------------------------------------------------------------------------
+# 2. THE PIN.
+#
+# The game reimplements reconciliation because pipeline.stitch() is reference
+# code learners read in Step 1 of the lab, and bolting six knobs onto it would
+# destroy the thing that makes it readable. Two implementations of the same
+# rules drift. This is what stops them.
+#
+# The game's "lab" preset must reproduce stitch(..., "reconcile") exactly, on
+# every package, for the unified record AND the provenance.
+# --------------------------------------------------------------------------
+def test_pinned_to_the_lab() -> None:
+    policy = game.PRESETS["lab"]()
+    for pid in corpus.all_ids():
+        pkg = corpus.get(pid)
+        res = game.apply_policy(pkg, policy)
+        want = stitch(pkg["docs"], "reconcile")
+
+        check(res["unified"] == want["unified"], f"pin unified {pid}",
+              f"game {res['unified']} != lab {want['unified']}")
+
+        for f in corpus.FIELDS:
+            g = res["provenance"].get(f, {})
+            w = want["provenance"].get(f, {})
+            check(g.get("source") == w.get("source"),
+                  f"pin provenance.source {pid}.{f}",
+                  f"game {g.get('source')} != lab {w.get('source')}")
+            check(g.get("agreement") == w.get("agreement"),
+                  f"pin provenance.agreement {pid}.{f}",
+                  f"game {g.get('agreement')} != lab {w.get('agreement')}")
+
+
+def test_identity_evidence_stays_out_by_default() -> None:
+    """The lab's own invariant. It must not weaken because a game wraps it."""
+    banned = ("document_number", "expiry_date", "issuing_country")
+    for name, make in game.PRESETS.items():
+        policy = make()
+        if policy.keep_identity_evidence:
+            continue
+        for pid in corpus.all_ids():
+            res = game.apply_policy(corpus.get(pid), policy)
+            leaked = [k for k in res["unified"] if k in banned]
+            check(not leaked, f"no leak {name}/{pid}", f"leaked {leaked}")
+
+
+ALL = [test_truth_covers_every_field, test_every_package_has_a_hint,
+       test_pinned_to_the_lab, test_identity_evidence_stays_out_by_default]
 
 
 def main() -> int:
