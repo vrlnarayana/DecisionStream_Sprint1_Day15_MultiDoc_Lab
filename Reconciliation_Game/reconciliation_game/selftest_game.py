@@ -98,8 +98,95 @@ def test_identity_evidence_stays_out_by_default() -> None:
             check(not leaked, f"no leak {name}/{pid}", f"leaked {leaked}")
 
 
+# --------------------------------------------------------------------------
+# 3. Every check catches the package it claims to catch, and none of them
+#    fires on PKG-001. A check that fires on the clean package is a check
+#    that costs flags for nothing, and a player is entitled to switch it off.
+# --------------------------------------------------------------------------
+CATCHES = {
+    "identity_match":    "PKG-002",
+    "identity_validity": "PKG-003",
+    "cross_doc_name":    "PKG-008",
+    "evidence_required": "PKG-006",
+    "period_coherence":  "PKG-007",
+}
+
+
+def _only(check_name: str) -> "game.Policy":
+    p = game.PRESETS["brief"]()
+    p.checks = {c: (c == check_name) for c in game.CHECKS}
+    p.keep_identity_evidence = False
+    return p
+
+
+def test_each_check_catches_its_package() -> None:
+    for cname, pid in CATCHES.items():
+        res = game.apply_policy(corpus.get(pid), _only(cname))
+        fired = [f for f in res["flags"] if f["check"] == cname]
+        check(bool(fired), f"{cname} catches {pid}", "check did not fire")
+
+
+def test_no_check_fires_on_the_clean_package() -> None:
+    for cname in game.CHECKS:
+        res = game.apply_policy(corpus.get("PKG-001"), _only(cname))
+        fired = [f for f in res["flags"] if f["check"] == cname]
+        check(not fired, f"{cname} silent on PKG-001",
+              f"fired: {[f['why'] for f in fired]}")
+
+
+def test_tolerance_guard_protects_the_account_number() -> None:
+    """
+    PKG-005's account numbers differ by 5 in twenty million. Slide the
+    tolerance to 10% and a numeric comparison calls them equal.
+    """
+    loose = game.PRESETS["brief"]()
+    loose.tolerance = 0.10
+    loose.identifiers = set()
+    loose.keep_identity_evidence = False
+
+    off = game.apply_policy(corpus.get("PKG-005"), loose)
+    check(not off["conflicts"] or
+          all(c["field"] != "account_number" for c in off["conflicts"]),
+          "tolerance_guard off: the wrong account slips through",
+          "expected the loose tolerance to hide the conflict")
+
+    loose.checks["tolerance_guard"] = True
+    on = game.apply_policy(corpus.get("PKG-005"), loose)
+    check(any(c["field"] == "account_number" for c in on["conflicts"]),
+          "tolerance_guard on: the conflict is visible",
+          "the guard did not force an exact comparison")
+
+
+def test_completeness_gate_fires_only_when_a_document_is_missing() -> None:
+    p = _only("completeness_gate")
+    missing = game.apply_policy(corpus.get("PKG-006"), p)   # no payslip
+    check(any(f["check"] == "completeness_gate" for f in missing["flags"]),
+          "completeness_gate catches the missing payslip")
+    whole = game.apply_policy(corpus.get("PKG-001"), p)
+    check(not any(f["check"] == "completeness_gate" for f in whole["flags"]),
+          "completeness_gate silent on a whole package")
+
+
+def test_identity_check_does_not_save_pkg_008() -> None:
+    """
+    The point of PKG-008. Its identity document matches the form perfectly,
+    so identity verification PASSES and the package is still wrong. Only a
+    cross-document name check catches it.
+    """
+    res = game.apply_policy(corpus.get("PKG-008"), _only("identity_match"))
+    check(res["identity_verdict"]["passed"] is True,
+          "PKG-008 identity verdict passes")
+    check(not any(f["check"] == "identity_match" for f in res["flags"]),
+          "identity_match cannot see PKG-008")
+
+
 ALL = [test_truth_covers_every_field, test_every_package_has_a_hint,
-       test_pinned_to_the_lab, test_identity_evidence_stays_out_by_default]
+       test_pinned_to_the_lab, test_identity_evidence_stays_out_by_default,
+       test_each_check_catches_its_package,
+       test_no_check_fires_on_the_clean_package,
+       test_tolerance_guard_protects_the_account_number,
+       test_completeness_gate_fires_only_when_a_document_is_missing,
+       test_identity_check_does_not_save_pkg_008]
 
 
 def main() -> int:

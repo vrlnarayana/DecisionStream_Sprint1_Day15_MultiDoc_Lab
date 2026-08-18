@@ -290,9 +290,110 @@ def apply_policy(pkg: dict, policy: Policy, failure_rate: float = 0.0) -> dict:
     return res
 
 
+def _flag(res: dict, check_name: str, why: str, field: str = None) -> None:
+    res["flags"].append({"scope": "field" if field else "package",
+                         "field": field, "check": check_name, "why": why})
+    if field is None:
+        res["package_flagged"] = True
+
+
 def run_checks(res: dict, doc_fields: dict, policy: Policy) -> None:
-    """Filled in by Task 3. Every check is a no-op until then."""
-    return
+    """
+    Seven cross-document validators. Six of them add information the
+    reconciliation policy cannot get from any single document; `tolerance_guard`
+    is the odd one out and removes a foot-gun from a knob instead.
+
+    A check flags either ONE FIELD (that value goes to a human) or the WHOLE
+    PACKAGE (all of it does). Identity and cross-document-identity failures are
+    package-scoped, because if you cannot establish who this is, nothing else
+    in the record means anything.
+    """
+    on = policy.checks
+    verdict = res["identity_verdict"]
+
+    if on.get("identity_match") and verdict is not None:
+        if verdict["name_matches"] is False:
+            _flag(res, "identity_match",
+                  "the name on the identity document is not the name on the form")
+        if verdict["dob_matches"] is False:
+            _flag(res, "identity_match",
+                  "the date of birth on the identity document is not the one on the form")
+
+    if on.get("identity_validity") and verdict is not None:
+        if verdict["valid_at_incident"] is False:
+            _flag(res, "identity_validity",
+                  f"the identity document had expired before the incident on {INCIDENT_DATE}")
+
+    # PKG-008. Every name-bearing document must name the same person. The
+    # identity check cannot see this, because the identity document is one of
+    # the ones that agrees.
+    if on.get("cross_doc_name"):
+        names = {}
+        for dt, flds in doc_fields.items():
+            key = FIELD_SOURCES["applicant_name"].get(base_type(dt))
+            for f in flds:
+                if f["field"] == key:
+                    names.setdefault(_norm_name(f["value"]), []).append(dt)
+        if len(names) > 1:
+            who = "; ".join(f"{', '.join(v)}" for v in names.values())
+            _flag(res, "cross_doc_name",
+                  f"the documents in this package do not name the same person ({who})")
+
+    # PKG-006, and PKG-004/005 under trust_form. A value the applicant asserted
+    # about themselves is not evidence of itself.
+    if on.get("evidence_required"):
+        for fname in ("annual_income", "account_number"):
+            if res["unified"].get(fname) is None:
+                continue
+            if res["provenance"].get(fname, {}).get("source") == "case_form":
+                corroborated = (res["provenance"][fname].get("agreement") == "all_agree"
+                                and len(res["sources"].get(fname, [])) > 1)
+                if not corroborated:
+                    _flag(res, "evidence_required",
+                          f"{fname} came from the applicant's own form and nothing corroborates it",
+                          field=fname)
+
+    # PKG-007. Two payslips for two months is not one income figure.
+    if on.get("period_coherence"):
+        periods = {}
+        for dt, flds in doc_fields.items():
+            if base_type(dt) != "payslip":
+                continue
+            for f in flds:
+                if f["field"] == "pay_period":
+                    periods.setdefault(str(f["value"]), []).append(dt)
+        if len(periods) > 1:
+            _flag(res, "period_coherence",
+                  f"payslips cover {len(periods)} different periods "
+                  f"({', '.join(sorted(periods))}) and cannot be one income",
+                  field="annual_income")
+
+    # The Day-15 lesson. A document that never arrived took its check with it.
+    if on.get("completeness_gate") and res["documents_missing"]:
+        _flag(res, "completeness_gate",
+              f"expected documents never arrived: {', '.join(res['documents_missing'])} "
+              f"— the checks they would have performed did not run")
+
+    if on.get("tolerance_guard"):
+        loose = [f for f in IDENTIFIER_SHAPED
+                 if f not in policy.identifiers
+                 and f in res["unified"]
+                 and len(res["sources"].get(f, [])) > 1]
+        if loose and policy.tolerance > 0:
+            res["flags"].append(
+                {"scope": "note", "field": None, "check": "tolerance_guard",
+                 "why": f"compared {', '.join(sorted(loose))} exactly — "
+                        f"a {policy.tolerance:.0%} tolerance would have called "
+                        f"different identifiers equal"})
+
+    # A package flag sends everything to a human.
+    if res["package_flagged"]:
+        for f in list(res["unified"]):
+            res["unified"][f] = None
+    else:
+        for fl in res["flags"]:
+            if fl["scope"] == "field" and fl["field"] in res["unified"]:
+                res["unified"][fl["field"]] = None
 
 
 def _preset_lab() -> Policy:
@@ -303,4 +404,13 @@ def _preset_lab() -> Policy:
                   keep_identity_evidence=False)
 
 
-PRESETS = {"lab": _preset_lab}
+def _preset_brief() -> Policy:
+    """What the curriculum literally specifies, and it scores badly."""
+    return Policy(strategy={f: "trust_form" for f in FIELDS},
+                  tolerance=0.02,
+                  identifiers={"account_number"},
+                  checks={c: False for c in CHECKS},
+                  keep_identity_evidence=True)
+
+
+PRESETS = {"lab": _preset_lab, "brief": _preset_brief}
