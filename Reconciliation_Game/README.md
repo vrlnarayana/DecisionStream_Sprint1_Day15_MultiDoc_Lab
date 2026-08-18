@@ -146,8 +146,8 @@ comparison at the bottom of its own output.
 
 ### Finding one — the ceiling is a lower bound, and it is short of 204
 
-A random search over knob-space with **every check switched off** tops out at
-**−2** after 4,000 trials. Turning every check on and touching no knob at all
+A random search over knob-space with **every check switched off** gets no
+further than **−2** in 4,000 trials. Turning every check on and touching no knob at all
 scores **204**.
 
 Say this out loud when you quote it: **a random search finds the best policy it
@@ -216,14 +216,61 @@ So the honest comparison is:
 | Flag everything, identity evidence off | −50 | 0 | 5 |
 | All checks on | **204** | 0 | 23 |
 
-Refusing everything does reach zero wrong accepts. It scores −50. Validating
-reaches the same zero and scores 204, and does it while accepting 25 fields
-that a blanket refusal would have thrown at a human. Refusal is safe and it is
-not free, and 254 points is what "safe but useless" costs.
+Refusing everything does reach zero wrong accepts, and it scores −50 against
+204. The gap is 254 points — and it is **not** the price of refusing. Reading it
+that way gets the lesson backwards.
 
-*(Verify with:* `python3 -c "import sys; sys.path.insert(0,'.'); import
-reconciliation_game.game as g; p=g.PRESETS['flag_everything']();
-p.keep_identity_evidence=False; print(g.play(p)['total'])"` *)*
+Start by noticing that refusing everything is not even especially cautious with
+values. Zero tolerance only surfaces a conflict where the documents actually
+differ, so it accepts **42** of the 48 fields and refuses 5. All checks on
+accepts **25** and refuses 23. Validating accepts **seventeen fewer** fields
+than the blanket refusal does.
+
+| | Flag everything, evidence off | All checks on |
+|---|---|---|
+| Fields accepted correctly | 42 (+420) | 25 (+250) |
+| Fields refused | 5 (−10) | 23 (−46) |
+| Income accepted unevidenced | 1 (−60) | 0 |
+| Records accepted on a **failed identity verdict** | 2 (**−400**) | 0 |
+| **Total** | **−50** | **204** |
+
+Read down the two columns and the 254 points come apart cleanly. Validating
+gives up 170 points of accepted value and pays 36 points of extra flags, and it
+buys back 60 for the unevidenced income and **400 for the two failed identity
+verdicts it stops being ignored**.
+
+**Refusing cost 10 points. The identity verdicts cost 400.**
+
+So the finding is not that caution is expensive. It is that a blanket refusal
+is caution about **values**, and the two packages it loses on have nothing
+wrong with their values at all: PKG-002's name does not match the licence, and
+PKG-003's licence had expired before the incident. A policy that refuses every
+disputed number still assembles both of those records and still ignores both
+verdicts.
+
+> No amount of caution about what a number says substitutes for checking **who
+> this is.**
+
+*(Verify with:*
+
+```bash
+python3 -c "
+import sys, collections; sys.path.insert(0, '.')
+import reconciliation_game.game as g
+def bd(p, name):
+    out = g.play(p); c = collections.Counter(); pts = collections.Counter()
+    for row in out['rows']:
+        for d in row['detail']:
+            c[d['outcome']] += 1; pts[d['outcome']] += d['points']
+    print(name, out['total']['score'], dict(c), dict(pts),
+          'package-level:', out['total']['score'] - sum(pts.values()))
+fe = g.PRESETS['flag_everything'](); fe.keep_identity_evidence = False
+bd(fe, 'flag_everything, evidence off:')
+bd(g.PRESETS['all_checks'](), 'all_checks:')
+"
+```
+
+*)*
 
 ---
 
@@ -233,7 +280,7 @@ p.keep_identity_evidence=False; print(g.play(p)['total'])"` *)*
 python3 play.py --hint
 ```
 
-| Package | What makes it hard | Which check catches it |
+| Package | What makes it hard | The check that addresses it |
 |---|---|---|
 | PKG-001 | Clean — everything agrees. The control. | none, and none should |
 | PKG-002 | The name on the licence is not the name on the form | `identity_match`, `cross_doc_name` |
@@ -244,9 +291,25 @@ python3 play.py --hint
 | PKG-007 | Two payslips, two months, two very different amounts | `period_coherence` |
 | **PKG-008** | **Bank statement belongs to a different person** | `cross_doc_name` only |
 
-That last column is measured, not copied from the design — each check was
-switched on alone against the brief preset and the packages it flagged were
-recorded.
+**That last column is a judgement, not a measurement, and it is the only one in
+this file.** It names the check written to address each package's defect. It is
+not the list of checks that flag the package, which is wider — `evidence_required`
+also flags PKG-005, PKG-007 and PKG-008, because all three source a field from
+the form alone as well as having their own problem. Measure that yourself:
+
+```bash
+python3 -c "
+import sys; sys.path.insert(0, '.')
+import reconciliation_game.game as g
+for c in g.CHECKS:
+    p = g.PRESETS['brief'](); p.checks[c] = True
+    print(c, '->', [r['package_id'] for r in g.play(p)['rows']
+                    if any(f.get('check') == c for f in r['result'].get('flags', []))])
+"
+```
+
+The numbers in §5 are measurements: each is the whole-board score delta from
+switching that one check on against the brief preset.
 
 ### PKG-005 — the one that nearly got through
 
@@ -278,9 +341,13 @@ Nothing about any single **document** is wrong. What is wrong is the
 relationship between one document and the other three, and no per-document
 check can see a relationship.
 
-Only `cross_doc_name` catches it — the check that asserts the same person must
-appear on **every** document that carries a name. Switch that one check off
-and PKG-008 sails through with a clean identity verdict attached to it.
+Only `cross_doc_name` gets PKG-008 to zero wrong accepts — the check that
+asserts the same person must appear on **every** document that carries a name.
+Switch it off with every other check left on and the package scores −100 with
+one wrong accept: the stranger's name goes into the record, under a clean
+identity verdict. `evidence_required` still catches the account number, which
+is why it is one wrong accept and not two — turn both off and PKG-008 scores
+−260 with two.
 
 Then ask the room the harder question: would that check catch a subtler
 version, where the name on the statement is *similar* rather than different?
@@ -342,10 +409,38 @@ It is worth +0 against every preset, because `account_number` is already in the
 `identifiers` set in all of them — the guard has nothing to add. It only does
 anything at all once a player empties that set.
 
-And when they do, on this corpus, it makes the score **worse**. Across 6,000
-randomly sampled policies, `tolerance_guard` changed the score 1,703 times and
-**improved it zero times**. It reduced wrong accepts in zero of them and
-increased them in 448.
+And when they do, on this corpus, it makes the score **worse**. Sweep a large
+random sample of policies with the guard forced off and then on, and the result
+is one-sided: it **never improves a score**, it **never removes a wrong
+accept**, and it sometimes adds one.
+
+```bash
+python3 -c "
+import sys, copy, random; sys.path.insert(0, '.')
+import reconciliation_game.game as g
+from reconciliation_game.corpus import FIELDS
+rng = random.Random(5); TOL = [0.0, 0.005, 0.01, 0.02, 0.05, 0.10, 0.15, 0.25]
+helped = hurt = fewer_wrong = more_wrong = 0
+for _ in range(6000):
+    base = g.Policy(strategy={f: rng.choice(g.STRATEGIES) for f in FIELDS},
+                    tolerance=rng.choice(TOL),
+                    identifiers={f for f in FIELDS if rng.random() < 0.5},
+                    checks={c: rng.random() < 0.5 for c in g.CHECKS},
+                    keep_identity_evidence=rng.random() < 0.5)
+    off = copy.deepcopy(base); off.checks['tolerance_guard'] = False
+    on  = copy.deepcopy(base); on.checks['tolerance_guard']  = True
+    a = g.play(off)['total']; b = g.play(on)['total']
+    helped += b['score'] > a['score'];  hurt += b['score'] < a['score']
+    fewer_wrong += b['wrong_accepts'] < a['wrong_accepts']
+    more_wrong  += b['wrong_accepts'] > a['wrong_accepts']
+print('helped', helped, '| hurt', hurt,
+      '| removed a wrong accept', fewer_wrong, '| added one', more_wrong)
+"
+```
+
+The counts of *how often* depend on how you sample — change the seed or the
+mix and they move. The two numbers that matter do not: **helped 0** and
+**removed a wrong accept 0**, every time.
 
 Here is why, and the reason is worth the five minutes it will cost you:
 
@@ -533,15 +628,20 @@ Do not promise a room drama on that tab. Promise them the finding.
 |---|---|
 | 0–5 | Everyone opens **The brief** and reads the score: **−3350**, six wrong accepts. Ask what they would fix first. |
 | 5–20 | **Tune only.** Checks stay locked off. Knobs are open: tolerance, identifiers, per-field strategy. Pods compete on score. |
-| 20–25 | Collect scores. Nobody is above zero. Show the 4,000-trial search: the best tuning anyone can find is **−2**. Let that sit. |
+| 20–25 | Collect scores. Nobody is above zero. Show the search: the best policy 4,000 trials found, with every check off, scores **−2**. Let that sit. |
 | 25–35 | **Checks unlocked.** All checks on with no knob touched scores **204**. The leaderboard inverts inside two minutes. |
 | 35–45 | Best pod presents. Then §6, then the strategy table, then the resilience table. |
 
 **The 20–25 minute pause matters.** Let the room be genuinely stuck before you
 unlock the checks. The frustration is what makes the second half land, and it
 is the reason the tuning ceiling is measured rather than asserted — you need to
-be able to tell them their twenty minutes could not have gone better than −2,
-and be right.
+be able to tell them their twenty minutes of tuning could not be improved on by
+a 4,000-trial random search, and be right.
+
+Say it that way rather than "−2 is the best there is". §3 does not claim that
+and neither should you, out loud, in front of somebody who might go and find
+−1. The measured claim is strong enough on its own and it cannot be
+embarrassed.
 
 **A question worth asking at minute 22:** *"has anyone got to zero wrong
 accepts, and what did it cost?"* Somebody will have found that refusing
@@ -568,7 +668,7 @@ reconciliation_game/
   __init__.py
   corpus.py                     adapter: the lab's packages, extended truth, hints
   game.py                       Policy, apply_policy, scoring, presets
-  search.py                     measures the tuning ceiling
+  search.py                     searches for the best score tuning alone reaches
   selftest_game.py              218 checks, including the pin test
 design/
   2026-08-18-reconciliation-game-design.md

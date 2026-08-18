@@ -140,13 +140,38 @@ YAGNI.
 | `evidence_required` | `annual_income` and `account_number` may not be sourced from `case_form` alone. | PKG-006 |
 | `period_coherence` | Two payslips covering different periods cannot both feed `annual_income`. | PKG-007 |
 | `completeness_gate` | Every expected document type must have arrived. A missing document means a missing **check**, not just missing data. | §7 |
-| `tolerance_guard` | `tolerance` may never apply to a field in `identifiers`, and identifier-shaped fields are auto-added to `identifiers`. | PKG-005 |
+| `tolerance_guard` | `tolerance` may never apply to a field in `identifiers`, and identifier-shaped fields are auto-added to `identifiers`. | nothing, on this corpus — see below |
 
-`tolerance_guard` deserves a note. It is the check that makes a *knob* safe,
-which is unusual — the other six add information, this one removes a foot-gun.
-A player who slides `tolerance` to 0.10 to stop the income conflicts will
-silently start accepting PKG-005's wrong account number unless this is on.
-That interaction is the point of including a tolerance slider at all.
+`tolerance_guard` deserves a note, and the note has been **corrected against
+the measurement**. This design originally claimed the guard catches PKG-005.
+It does not, and the built game proves it does not. Read
+[`README.md` §5](../README.md) before touching this check.
+
+It is the check that makes a *knob* safe, which is unusual — the other six add
+information, this one removes a foot-gun. It forces an exact comparison on
+identifier-shaped fields so that a player who slides `tolerance` to 0.10 to
+stop the income conflicts cannot silently start comparing account numbers
+numerically. That is the point of including a tolerance slider at all.
+
+**What it is worth, measured, is nothing — and less than nothing when it acts.**
+`account_number` is already in `identifiers` in every preset, so the guard is a
+no-op against all six and scores **+0**. It only does anything once a player
+empties that set, and on this corpus doing so *lowers* the score: a tolerant
+merge of PKG-005's `20558193` and `20558198` happens to land on `20558198`,
+which is the correct value, so the guard converts a lucky-correct accept into a
+refusal, or under `trust_form` into a wrong accept. Across a large random sweep
+it never improves a score and never removes a wrong accept.
+
+**This is not a defect and it must not be "repaired".** The guard is right and
+unrewarded: without it the record was correct *by accident*, and the accident
+is a property of this eight-package corpus rather than of the rule. The
+scoreboard cannot see the difference between a policy that is correct and a
+policy that got the right answer, and §5 of the README teaches that gap
+deliberately rather than hiding it.
+
+If the guard is ever to be worth positive points, the fix is a **second
+tolerance-sensitive package** whose tolerated merge lands on the *wrong* value.
+That is a corpus change, not a check change and not a scoring change.
 
 ### 4.3 The `keep_identity_evidence` inversion
 
