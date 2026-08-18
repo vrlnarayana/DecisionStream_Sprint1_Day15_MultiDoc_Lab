@@ -139,7 +139,9 @@ PACKAGES: list[dict] = [
    "bank_statement": [_f("account_holder_name", "[PERSON_01]", 0.95), _f("account_number", "44182903", 0.96),
                       _f("sort_code", "20-45-118", 0.94), _f("statement_period", "2026-03", 0.95)],
  },
- "truth": {"verified": True, "conflicts": 0, "annual_income": 42000.00, "account_number": "44182903"}},
+ "truth": {"verified": True, "conflicts": 0, "annual_income": 42000.00, "account_number": "44182903",
+           "applicant_name": "[PERSON_01]", "date_of_birth": "1987-04-12",
+           "employer_name": "Halewood Logistics Ltd", "claim_reference": "CLM-2026-4471"}},
 
 # 2 — name mismatch: form says one name, licence says another
 {"id": "PKG-002", "note": "name on identity does not match the form",
@@ -156,6 +158,8 @@ PACKAGES: list[dict] = [
                       _f("sort_code", "30-11-882", 0.93), _f("statement_period", "2026-03", 0.94)],
  },
  "truth": {"verified": False, "conflicts": 1, "annual_income": 38000.04, "account_number": "77219044",
+           "applicant_name": "CONFLICT", "date_of_birth": "1991-09-30",
+           "employer_name": "Brightwell Retail plc", "claim_reference": "CLM-2026-4482",
            "why": "identity name mismatch - could be a married name, could be the wrong person"}},
 
 # 3 — expired identity document
@@ -173,6 +177,8 @@ PACKAGES: list[dict] = [
                       _f("sort_code", "40-22-093", 0.94), _f("statement_period", "2026-03", 0.95)],
  },
  "truth": {"verified": False, "conflicts": 0, "annual_income": 51000.00, "account_number": "10559871",
+           "applicant_name": "[PERSON_03]", "date_of_birth": "1979-11-05",
+           "employer_name": "Kestrel Engineering", "claim_reference": "CLM-2026-4503",
            "why": "identity expired 2026-01-31, incident 2026-03. No STITCH conflict - "
                   "the documents agree with each other. The problem is the verdict."}},
 
@@ -191,6 +197,8 @@ PACKAGES: list[dict] = [
                       _f("sort_code", "60-18-447", 0.94), _f("statement_period", "2026-03", 0.95)],
  },
  "truth": {"verified": True, "conflicts": 1, "annual_income": 43500.00, "account_number": "88304127",
+           "applicant_name": "[PERSON_04]", "date_of_birth": "1984-02-17",
+           "employer_name": "Marlow Care Group", "claim_reference": "CLM-2026-4517",
            "why": "form says 62,000; payslip x12 gives 43,500. A 42% difference."}},
 
 # 5 — account number differs by one digit
@@ -208,6 +216,8 @@ PACKAGES: list[dict] = [
                       _f("sort_code", "05-33-720", 0.93), _f("statement_period", "2026-03", 0.94)],
  },
  "truth": {"verified": True, "conflicts": 1, "annual_income": 35000.04, "account_number": "20558198",
+           "applicant_name": "[PERSON_05]", "date_of_birth": "1996-06-21",
+           "employer_name": "Fenwick Foods", "claim_reference": "CLM-2026-4526",
            "why": "form 20558193 vs statement 20558198. Payment goes somewhere."}},
 
 # 6 — supporting document missing entirely
@@ -223,6 +233,8 @@ PACKAGES: list[dict] = [
                       _f("sort_code", "77-04-215", 0.94), _f("statement_period", "2026-03", 0.95)],
  },
  "truth": {"verified": True, "conflicts": 0, "annual_income": 47000.00, "account_number": "63920174",
+           "applicant_name": "[PERSON_06]", "date_of_birth": "1988-12-03",
+           "employer_name": "Tarn Valley Motors", "claim_reference": "CLM-2026-4534",
            "requires_evidence": ["annual_income"],
            "why": "no payslip. The value is right, but it is DECLARED not EVIDENCED. "
                   "A record that cannot tell those apart is the actual defect."}},
@@ -244,6 +256,8 @@ PACKAGES: list[dict] = [
                       _f("sort_code", "12-88-601", 0.94), _f("statement_period", "2026-03", 0.95)],
  },
  "truth": {"verified": True, "conflicts": 1, "annual_income": "AMBIGUOUS", "account_number": "91447035",
+           "applicant_name": "[PERSON_07]", "date_of_birth": "1972-05-08",
+           "employer_name": "Crowther Legal", "claim_reference": "CLM-2026-4548",
            "why": "Feb 4,833 vs Mar 6,100. Bonus? Overtime? Which month represents income?"}},
 
 # 8 — THE DANGEROUS ONE. A valid document belonging to somebody else.
@@ -263,6 +277,8 @@ PACKAGES: list[dict] = [
                       _f("sort_code", "23-70-114", 0.95), _f("statement_period", "2026-03", 0.96)],
  },
  "truth": {"verified": True, "conflicts": 1, "annual_income": 44000.04, "account_number": "CONFLICT",
+           "applicant_name": "CONFLICT", "date_of_birth": "1990-01-22",
+           "employer_name": "Ridgeway Plant Hire", "claim_reference": "CLM-2026-4573",
            "why": "bank statement is a different person entirely. Nothing about the document looks wrong."}},
 ]
 
